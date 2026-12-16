@@ -1,0 +1,54 @@
+{
+  "name": "misfacturas",
+  "productName": "Mis Facturas",
+  "version": "0.1.0",
+  "description": "Facturación electrónica de Costa Rica (versión 4.4) en la compu: la base de datos queda en un archivo local.",
+  "author": "Johan Cubillo",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.mjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "test": "node --experimental-strip-types --no-warnings --test tests/*.test.ts",
+    "exe": "npm run build && electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "@dojocoding/hacienda-sdk": "0.13.0",
+    "nodemailer": "^10.0.0",
+    "sql.js": "^1.13.0"
+  },
+  "devDependencies": {
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.0",
+    "esbuild": "^0.28.0"
+  },
+  "build": {
+    "appId": "cr.johancubillo.misfacturas",
+    "productName": "Mis Facturas",
+    "directories": {
+      "output": "salida",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "ui/**",
+      "build/icon.png",
+      "package.json",
+      "!**/*.map"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Mis Facturas",
+      "artifactName": "MisFacturas-Setup.${ext}"
+    },
+    "asar": false
+  }
+}

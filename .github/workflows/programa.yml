@@ -1,0 +1,49 @@
+# Arma el instalador de Windows (MisFacturas-Setup.exe), lo prueba y lo publica en Releases.
+# Corre cuando cambia el programa en main, o a mano (Actions → "Programa de Windows" → Run workflow).
+# Enlace de descarga de la última versión:
+#   https://github.com/JohanCubillo/misfacturas/releases/latest/download/MisFacturas-Setup.exe
+name: Programa de Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["src/**", "ui/**", "build/**", "package.json", "package-lock.json", ".github/workflows/programa.yml"]
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: Armar el instalador
+        run: npm run exe
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"   # sin certificado de firma de código (Windows avisa la primera vez)
+      - name: Probar el programa ya armado (base, cifrado, comprobante, firma y PDF)
+        shell: bash
+        run: |
+          ELECTRON_ENABLE_LOGGING=1 "salida/win-unpacked/Mis Facturas.exe" --autoprueba="$PWD/tests/datos/llave-prueba.p12" 2>&1 | tee autoprueba.txt
+          grep -q "PDF ✓" autoprueba.txt
+      - name: Leer la versión
+        id: version
+        shell: bash
+        run: echo "v=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MisFacturas-Setup
+          path: salida/MisFacturas-Setup.exe
+      - name: Publicar en Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.v }}
+          name: Mis Facturas ${{ steps.version.outputs.v }}
+          make_latest: true
+          body: |
+            Descargue **MisFacturas-Setup.exe**, ábralo y listo: queda el ícono en el escritorio.
+            La primera vez Windows puede decir "Windows protegió su PC": toque *Más información* → *Ejecutar de todas formas*.
+          files: salida/MisFacturas-Setup.exe

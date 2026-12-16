@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'none'" />
+  <title>Mis Facturas</title>
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <aside class="lado">
+    <div class="marca"><span class="marca__logo">MF</span><div><b>Mis Facturas</b><small id="verAmb">—</small></div></div>
+    <nav class="menu" id="menu">
+      <button data-ir="facturas" class="activo">Comprobantes</button>
+      <button data-ir="nueva">Nueva factura</button>
+      <button data-ir="clientes">Clientes</button>
+      <button data-ir="servicios">Servicios</button>
+      <button data-ir="reportes">Reportes</button>
+      <button data-ir="config">Configuración</button>
+    </nav>
+    <small class="lado__pie" id="version"></small>
+  </aside>
+
+  <main class="cuerpo">
+    <div class="aviso aviso--rojo" id="avisoFalta" hidden></div>
+    <div class="aviso aviso--amarillo" id="avisoPruebas" hidden>Está en el ambiente de <b>PRUEBAS</b> de Hacienda: lo que emita no tiene validez fiscal. Se cambia en Configuración → Hacienda.</div>
+
+    <!-- ===== COMPROBANTES ===== -->
+    <section id="v-facturas" class="vista">
+      <header class="cab">
+        <h1>Comprobantes</h1>
+        <div class="cab__der">
+          <input type="month" id="fMes" aria-label="Mes" />
+          <input type="search" id="fBuscar" placeholder="Cliente o número…" />
+          <button class="btn btn--linea" id="btnPendientes">Revisar con Hacienda</button>
+          <button class="btn" data-ir="nueva">Nueva factura</button>
+        </div>
+      </header>
+      <div class="cifras" id="fCifras"></div>
+      <table class="tabla" id="tablaDocs">
+        <thead><tr><th>Fecha</th><th>Número</th><th>Cliente</th><th class="num">Total</th><th>Hacienda</th><th>Correo</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="vacio" id="fVacio" hidden>No hay comprobantes en este mes.</p>
+    </section>
+
+    <!-- ===== NUEVA FACTURA ===== -->
+    <section id="v-nueva" class="vista" hidden>
+      <header class="cab"><h1 id="nTitulo">Nueva factura</h1></header>
+      <div class="aviso aviso--amarillo" id="nReemplaza" hidden></div>
+      <form id="formNueva" class="tarjeta" autocomplete="off">
+        <div class="fila3">
+          <label>Tipo
+            <select name="tipo">
+              <option value="01">Factura electrónica</option>
+              <option value="04">Tiquete electrónico (sin datos del cliente)</option>
+            </select></label>
+          <label class="col2" id="nCliLbl">Cliente
+            <div class="combo">
+              <input id="nCliente" placeholder="Busque por nombre o cédula…" />
+              <button type="button" class="btn btn--linea btn--sm" id="nCliNuevo">+ Nuevo</button>
+              <ul class="combo__lista" id="nCliLista" hidden></ul>
+            </div>
+            <small id="nCliInfo" class="ayuda"></small></label>
+        </div>
+
+        <table class="tabla tabla--lineas" id="nLineas">
+          <thead><tr><th style="width:34%">Descripción</th><th>CABYS</th><th class="num" style="width:80px">Cant.</th><th class="num" style="width:140px">Precio</th><th style="width:130px">IVA</th><th class="num">Total</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="acciones-lineas">
+          <select id="nServicio"><option value="">+ Agregar un servicio guardado…</option></select>
+          <button type="button" class="btn btn--linea btn--sm" id="nLineaLibre">+ Renglón en blanco</button>
+          <label class="check"><input type="checkbox" id="nConIva" /> Los precios ya incluyen el IVA</label>
+        </div>
+
+        <div class="fila3">
+          <label>Condición
+            <select name="condicion"><option value="contado">Contado</option><option value="credito">Crédito</option></select></label>
+          <label id="nDiasLbl" hidden>Plazo (días)<input name="dias" type="number" min="1" max="999" value="30" /></label>
+          <label>Medio de pago
+            <select name="medio">
+              <option value="transferencia">Transferencia</option><option value="sinpe">SINPE Móvil</option>
+              <option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="cheque">Cheque</option>
+            </select></label>
+        </div>
+        <label>Nota en el PDF (opcional)<textarea name="nota" rows="2" maxlength="400" placeholder="Ej.: Proyecto, periodo, orden de compra…"></textarea></label>
+
+        <div class="totales" id="nTotales"></div>
+        <p class="msg msg--error" id="nMsg"></p>
+        <div class="pie">
+          <button type="button" class="btn btn--linea" id="nLimpiar">Limpiar</button>
+          <button type="submit" class="btn btn--grande" id="nEmitir">Emitir y enviar a Hacienda</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ===== CLIENTES ===== -->
+    <section id="v-clientes" class="vista" hidden>
+      <header class="cab"><h1>Clientes</h1>
+        <div class="cab__der"><input type="search" id="cBuscar" placeholder="Buscar…" /><button class="btn" id="cNuevo">Nuevo cliente</button></div></header>
+      <table class="tabla" id="tablaCli"><thead><tr><th>Nombre</th><th>Identificación</th><th>Correo</th><th>Teléfono</th></tr></thead><tbody></tbody></table>
+      <p class="vacio" id="cVacio" hidden>Todavía no hay clientes.</p>
+    </section>
+
+    <!-- ===== SERVICIOS ===== -->
+    <section id="v-servicios" class="vista" hidden>
+      <header class="cab"><h1>Servicios</h1><div class="cab__der"><button class="btn" id="sNuevo">Nuevo servicio</button></div></header>
+      <p class="ayuda">Lo que factura seguido, con su código CABYS y precio (sin IVA). En la factura se agregan con un clic.</p>
+      <table class="tabla" id="tablaSer"><thead><tr><th>Nombre</th><th>CABYS</th><th>IVA</th><th class="num">Precio sin IVA</th></tr></thead><tbody></tbody></table>
+      <p class="vacio" id="sVacio" hidden>Todavía no hay servicios guardados.</p>
+    </section>
+
+    <!-- ===== REPORTES ===== -->
+    <section id="v-reportes" class="vista" hidden>
+      <header class="cab"><h1>Reportes</h1>
+        <div class="cab__der"><input type="month" id="rMes" /><button class="btn btn--linea" id="rExportar">Guardar PDF y XML del mes…</button></div></header>
+      <p class="ayuda">Solo cuenta lo aceptado por Hacienda en el ambiente actual. Sirve para la declaración del IVA (D-104).</p>
+      <div class="cifras" id="rCifras"></div>
+      <table class="tabla" id="tablaTar"><thead><tr><th>Tarifa de IVA</th><th class="num">Base (sin IVA)</th><th class="num">IVA</th></tr></thead><tbody></tbody></table>
+    </section>
+
+    <!-- ===== CONFIGURACIÓN ===== -->
+    <section id="v-config" class="vista" hidden>
+      <header class="cab"><h1>Configuración</h1></header>
+
+      <form class="tarjeta" id="formEmisor" autocomplete="off">
+        <h2>1 · Sus datos de emisor</h2>
+        <div class="fila3">
+          <label>Tipo de identificación<select name="tipo_id"><option value="01">Cédula física</option><option value="02">Cédula jurídica</option><option value="03">DIMEX</option><option value="04">NITE</option></select></label>
+          <label>Identificación<div class="combo"><input name="identificacion" maxlength="12" /><button type="button" class="btn btn--linea btn--sm" id="eBuscar">Buscar en Hacienda</button></div></label>
+          <label>Actividad económica<select name="actividad" id="eActividad"><option value="">—</option></select>
+            <input name="actividad_otro" id="eActOtro" placeholder="o escríbala: 6201.0" maxlength="7" /></label>
+        </div>
+        <div class="fila3">
+          <label class="col2">Nombre o razón social (como en Hacienda)<input name="nombre" maxlength="100" /></label>
+          <label>Nombre comercial (opcional)<input name="nombre_comercial" maxlength="80" /></label>
+        </div>
+        <div class="fila4">
+          <label>Provincia<select name="provincia"><option value="1">San José</option><option value="2">Alajuela</option><option value="3">Cartago</option><option value="4">Heredia</option><option value="5">Guanacaste</option><option value="6">Puntarenas</option><option value="7">Limón</option></select></label>
+          <label>Cantón (código)<input name="canton" maxlength="2" placeholder="02" /></label>
+          <label>Distrito (código)<input name="distrito" maxlength="2" placeholder="05" /></label>
+          <label>Teléfono<input name="telefono" maxlength="20" /></label>
+        </div>
+        <div class="fila3">
+          <label class="col2">Otras señas (dirección)<input name="otras_senas" maxlength="250" /></label>
+          <label>Correo<input name="correo" type="email" maxlength="160" /></label>
+        </div>
+        <p class="ayuda">Los códigos de cantón y distrito son los de la división territorial de Hacienda (por ejemplo Pococí = 02, Cariari = 05).</p>
+        <div class="pie"><span class="msg" id="eMsg"></span><button class="btn">Guardar datos</button></div>
+      </form>
+
+      <form class="tarjeta" id="formHacienda" autocomplete="off">
+        <h2>2 · Hacienda</h2>
+        <div class="segmento" id="hAmb">
+          <label><input type="radio" name="ambiente" value="pruebas" /> Pruebas</label>
+          <label><input type="radio" name="ambiente" value="produccion" /> Producción</label>
+        </div>
+        <p class="ayuda">Los datos de cada ambiente se sacan en ATV (Comprobantes electrónicos → Generar llave criptográfica / Generar contraseña). Se guardan cifrados en esta compu con su cuenta de Windows.</p>
+        <div class="dos">
+          <fieldset><legend>Pruebas</legend>
+            <label>Usuario<input name="usuario_pruebas" placeholder="cpf-…@stag.comprobanteselectronicos.go.cr" /></label>
+            <label>Contraseña<input name="clave_pruebas" type="password" /></label>
+            <label>PIN de la llave<input name="pin_pruebas" type="password" inputmode="numeric" maxlength="4" /></label>
+            <div class="llave"><button type="button" class="btn btn--linea btn--sm" data-llave="pruebas">Escoger llave .p12…</button><span data-tiene="p12_pruebas"></span></div>
+            <button type="button" class="btn btn--linea btn--sm" data-probar="pruebas">Probar conexión</button>
+          </fieldset>
+          <fieldset><legend>Producción</legend>
+            <label>Usuario<input name="usuario_produccion" placeholder="cpf-…@prod.comprobanteselectronicos.go.cr" /></label>
+            <label>Contraseña<input name="clave_produccion" type="password" /></label>
+            <label>PIN de la llave<input name="pin_produccion" type="password" inputmode="numeric" maxlength="4" /></label>
+            <div class="llave"><button type="button" class="btn btn--linea btn--sm" data-llave="produccion">Escoger llave .p12…</button><span data-tiene="p12_produccion"></span></div>
+            <button type="button" class="btn btn--linea btn--sm" data-probar="produccion">Probar conexión</button>
+          </fieldset>
+        </div>
+        <div class="pie"><span class="msg" id="hMsg"></span><button class="btn">Guardar</button></div>
+      </form>
+
+      <div class="tarjeta">
+        <h2>3 · Consecutivos</h2>
+        <p class="ayuda">Si ya emitió comprobantes con otro sistema (por ejemplo, la herramienta gratuita de Hacienda), ponga aquí el siguiente número para no repetir.</p>
+        <table class="tabla" id="tablaCons"><thead><tr><th>Ambiente</th><th>Comprobante</th><th>Siguiente número</th><th></th></tr></thead><tbody></tbody></table>
+      </div>
+
+      <form class="tarjeta" id="formCorreo" autocomplete="off">
+        <h2>4 · Correo a los clientes</h2>
+        <p class="ayuda">Con Gmail: servidor smtp.gmail.com, puerto 465, su correo y una <b>contraseña de aplicación</b> (Cuenta de Google → Seguridad → Contraseñas de aplicaciones; hace falta tener la verificación en dos pasos).</p>
+        <div class="fila4">
+          <label>Servidor<input name="servidor" placeholder="smtp.gmail.com" /></label>
+          <label>Puerto<input name="puerto" type="number" placeholder="465" /></label>
+          <label>Usuario (correo)<input name="usuario" type="email" /></label>
+          <label>Contraseña de aplicación<input name="clave" type="password" /></label>
+        </div>
+        <div class="fila3">
+          <label>Nombre del remitente<input name="nombre" maxlength="80" /></label>
+          <label class="check"><input type="checkbox" name="automatico" /> Mandar solo cuando Hacienda acepte</label>
+          <label class="check"><input type="checkbox" name="copia" /> Mandarme copia</label>
+        </div>
+        <div class="pie"><span class="msg" id="mMsg"></span><button type="button" class="btn btn--linea" id="mProbar">Enviarme una prueba</button><button class="btn">Guardar</button></div>
+      </form>
+
+      <form class="tarjeta" id="formPdf">
+        <h2>5 · El PDF</h2>
+        <div class="dos">
+          <div>
+            <label>Logo (PNG o JPG)<input type="file" id="pLogo" accept="image/png,image/jpeg" /></label>
+            <div class="logo-vista"><img id="pLogoVista" alt="" hidden /><button type="button" class="enlace" id="pQuitar" hidden>Quitar logo</button></div>
+          </div>
+          <label>Nota al pie de todos los PDF<textarea name="nota" rows="4" maxlength="600" placeholder="Ej.: Cuenta para depósitos IBAN CR…, SINPE Móvil 8888-8888"></textarea></label>
+        </div>
+        <div class="pie"><span class="msg" id="pMsg"></span><button class="btn">Guardar</button></div>
+      </form>
+
+      <div class="tarjeta">
+        <h2>6 · Respaldo</h2>
+        <p class="ayuda">Todo queda en un archivo de esta compu. Escoja una carpeta de <b>Google Drive u OneDrive</b>: el programa deja ahí una copia cada día (guarda las últimas 60). Hacienda pide conservar los comprobantes por años.</p>
+        <p id="rInfo" class="info"></p>
+        <div class="pie"><span class="msg" id="rMsg"></span>
+          <button type="button" class="btn btn--linea" id="rRestaurar">Restaurar un respaldo…</button>
+          <button type="button" class="btn btn--linea" id="rCarpeta">Escoger carpeta…</button>
+          <button type="button" class="btn" id="rAhora">Respaldar ahora</button></div>
+        <p class="ayuda" id="rArchivo"></p>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===== DIÁLOGOS ===== -->
+  <dialog id="dDoc" class="dlg dlg--ancho">
+    <form method="dialog" class="dlg__cab"><h2 id="dTitulo"></h2><button class="x" aria-label="Cerrar">×</button></form>
+    <div id="dCuerpo"></div>
+    <div class="dlg__acc" id="dAcc"></div>
+  </dialog>
+
+  <dialog id="dCliente" class="dlg">
+    <form id="formCliente" autocomplete="off">
+      <div class="dlg__cab"><h2 id="clTitulo">Cliente</h2><button type="button" class="x" data-cerrar>×</button></div>
+      <input type="hidden" name="id" />
+      <div class="fila2">
+        <label>Tipo<select name="tipo_id"><option value="01">Cédula física</option><option value="02">Cédula jurídica</option><option value="03">DIMEX</option><option value="04">NITE</option></select></label>
+        <label>Identificación<div class="combo"><input name="identificacion" maxlength="12" /><button type="button" class="btn btn--linea btn--sm" id="clBuscar">Buscar en Hacienda</button></div></label>
+      </div>
+      <label>Nombre<input name="nombre" maxlength="100" required /></label>
+      <div class="fila2">
+        <label>Correo (aquí le llega la factura)<input name="correo" type="email" maxlength="160" /></label>
+        <label>Teléfono<input name="telefono" maxlength="20" /></label>
+      </div>
+      <label>Actividad económica del cliente (opcional)<select name="actividad"><option value="">—</option></select></label>
+      <label>Notas<input name="notas" maxlength="300" /></label>
+      <p class="msg msg--error" id="clMsg"></p>
+      <div class="dlg__acc"><button type="button" class="enlace enlace--peligro" id="clBorrar" hidden>Borrar</button><button class="btn">Guardar</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dServicio" class="dlg">
+    <form id="formServicio" autocomplete="off">
+      <div class="dlg__cab"><h2>Servicio</h2><button type="button" class="x" data-cerrar>×</button></div>
+      <input type="hidden" name="id" />
+      <label>Nombre (sale en la factura)<input name="nombre" maxlength="200" required /></label>
+      <div class="fila2">
+        <label>CABYS<div class="combo"><input name="cabys" maxlength="13" /><button type="button" class="btn btn--linea btn--sm" data-cabys="formServicio">🔍</button></div></label>
+        <label>IVA<select name="iva_codigo" class="sel-iva"></select></label>
+      </div>
+      <label>Precio sin IVA (₡)<input name="precio" type="number" min="0" step="0.01" /></label>
+      <p class="msg msg--error" id="seMsg"></p>
+      <div class="dlg__acc"><button type="button" class="enlace enlace--peligro" id="seBorrar" hidden>Quitar</button><button class="btn">Guardar</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dCabys" class="dlg dlg--ancho">
+    <div class="dlg__cab"><h2>Buscar código CABYS</h2><button type="button" class="x" data-cerrar>×</button></div>
+    <form id="formCabys" class="combo"><input name="q" placeholder="Ej.: desarrollo de software, consultoría, diseño…" /><button class="btn btn--sm">Buscar</button></form>
+    <p class="msg" id="cbMsg"></p>
+    <ul class="lista-cabys" id="cbLista"></ul>
+  </dialog>
+
+  <dialog id="dPregunta" class="dlg">
+    <div class="dlg__cab"><h2 id="pqTitulo"></h2></div>
+    <div id="pqTexto"></div>
+    <div class="dlg__acc"><button class="btn btn--linea" id="pqNo">Cancelar</button><button class="btn" id="pqSi">Sí</button></div>
+  </dialog>
+
+  <div class="ocupado" id="ocupado" hidden><div><span class="rueda"></span><p id="ocupadoTxt">Un momento…</p></div></div>
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
