@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { Base } from "./db.ts";
 import type { Facturas, Ambiente, Borrador } from "./facturas.ts";
 import type { Correo, ConfigCorreo } from "./correo.ts";
+import type { Recibidos } from "./recibidos.ts";
 import { buscarCabys, buscarContribuyente } from "./consultas.ts";
 import { respaldar, exportarMes } from "./respaldo.ts";
 import { TARIFAS, NOMBRES_TARIFA, motivoRechazo } from "../motor/comprobante.ts";
@@ -15,15 +16,16 @@ import { TARIFAS, NOMBRES_TARIFA, motivoRechazo } from "../motor/comprobante.ts"
 export type Manejador = (datos: Record<string, any>) => unknown;     // eslint-disable-line @typescript-eslint/no-explicit-any
 // lo que depende de Electron (ventanas de archivo, abrir con Windows…) llega desde main.ts; las pruebas pasan otro
 export type Contexto = {
-  db: Base; facturas: Facturas; correo: Correo; version: string; archivo: string; temporal: string; documentos: string;
+  db: Base; facturas: Facturas; correo: Correo; recibidos: Recibidos; version: string; archivo: string; temporal: string; documentos: string;
   escogerArchivo(titulo: string, filtros: { name: string; extensions: string[] }[]): Promise<string | null>;
+  escogerArchivos(titulo: string, filtros: { name: string; extensions: string[] }[]): Promise<string[]>;
   escogerCarpeta(titulo: string): Promise<string | null>;
   guardarComo(nombre: string): Promise<string | null>;
   abrir(ruta: string): Promise<string>;              // "" si se abrió
   reiniciar(): void;
 };
 export function crearManejadores(ctx: Contexto): Record<string, Manejador> {
-  const { db, facturas, correo } = ctx;
+  const { db, facturas, correo, recibidos } = ctx;
   const ARCHIVO = () => ctx.archivo;
   const h: Record<string, Manejador> = {
     "inicio": () => ({
@@ -65,7 +67,9 @@ export function crearManejadores(ctx: Contexto): Record<string, Manejador> {
       const n = Math.round(Number(d.siguiente));
       if (!(n >= 1 && n <= 9999999999)) throw new Error("Número no válido.");
       const amb = d.ambiente === "produccion" ? "produccion" : "pruebas";
-      const usado = Number(db.uno("select max(numero) as n from documentos where ambiente = ? and tipo = ?", [amb, d.tipo])?.n || 0);
+      const usado = ["05", "06", "07"].includes(String(d.tipo))
+        ? Number(db.uno("select max(cast(substr(consecutivo, 11) as integer)) as n from recibidos where ambiente = ? and substr(consecutivo, 9, 2) = ?", [amb, d.tipo])?.n || 0)
+        : Number(db.uno("select max(numero) as n from documentos where ambiente = ? and tipo = ?", [amb, d.tipo])?.n || 0);
       if (n <= usado) throw new Error(`Ya se usó hasta el ${usado}: el siguiente tiene que ser mayor.`);
       db.ejecutar("insert into consecutivos (ambiente, tipo, siguiente) values (?, ?, ?) on conflict(ambiente, tipo) do update set siguiente = excluded.siguiente", [amb, d.tipo, n]);
       return { ok: true };
@@ -138,7 +142,40 @@ export function crearManejadores(ctx: Contexto): Record<string, Manejador> {
       }
       return { ok: true };
     },
-    "reportes:mes": (d) => facturas.reporteMes(String(d.mes)),
+    // facturas que le llegan (gastos)
+    "gastos:subir": async () => {
+      const rutas = await ctx.escogerArchivos("XML de las facturas de sus proveedores", [{ name: "XML de factura", extensions: ["xml"] }]);
+      let nuevos = 0, repetidos = 0; const malos: string[] = [];
+      for (const ruta of rutas.slice(0, 200)) {
+        const nombre = ruta.split(/[\\/]/).pop();
+        try {
+          const r = recibidos.agregar(readFileSync(ruta, "utf8").replace(/^\uFEFF/, ""));
+          if (r.repetido) repetidos++; else nuevos++;
+        } catch (e) { malos.push(`${nombre}: ${(e as Error).message}`); }
+      }
+      return { escogidos: rutas.length, nuevos, repetidos, malos };
+    },
+    "gastos:listar": (d) => recibidos.listar(String(d.mes), String(d.q || "")),
+    "gastos:ver": (d) => recibidos.ver(Number(d.id)),
+    "gastos:contestar": (d) => recibidos.contestar(Number(d.id), {
+      mensaje: (["1", "2", "3"].includes(String(d.mensaje)) ? String(d.mensaje) : "1") as "1" | "2" | "3",
+      detalle: d.detalle ? String(d.detalle).slice(0, 160) : null, condicion: d.condicion ? String(d.condicion) : null,
+      acreditar: d.acreditar == null || d.acreditar === "" ? null : Number(d.acreditar),
+    }),
+    "gastos:consultar": (d) => recibidos.consultar(Number(d.id)),
+    "gastos:pendientes": () => recibidos.procesarPendientes(),
+    "gastos:borrar": (d) => { recibidos.borrar(Number(d.id)); return { ok: true }; },
+    "gastos:motivo": (d) => motivoRechazo(recibidos.xml(Number(d.id), "respuesta")?.xml),
+    "gastos:guardar": async (d) => {
+      const cual = (["factura", "mensaje", "respuesta"].includes(String(d.cual)) ? String(d.cual) : "factura") as "factura" | "mensaje" | "respuesta";
+      const x = recibidos.xml(Number(d.id), cual);
+      if (!x?.xml) throw new Error(cual === "respuesta" ? "Todavía no hay respuesta de Hacienda." : "Todavía no se ha contestado.");
+      const destino = await ctx.guardarComo(join(ctx.documentos, `${x.clave}${cual === "factura" ? "" : "-" + cual}.xml`));
+      if (!destino) return { ok: false };
+      writeFileSync(destino, x.xml);
+      return { ok: true };
+    },
+    "reportes:mes": (d) => ({ ...facturas.reporteMes(String(d.mes)), gastos: recibidos.reporteMes(String(d.mes)) }),
     "reportes:exportar": async (d) => {
       const dir = await ctx.escogerCarpeta("¿En qué carpeta guardo los comprobantes del mes?");
       if (!dir) return { ok: false };

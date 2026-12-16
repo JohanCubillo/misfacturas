@@ -1,7 +1,7 @@
 {
   "name": "misfacturas",
   "productName": "Mis Facturas",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Facturación electrónica de Costa Rica (versión 4.4) en la compu: la base de datos queda en un archivo local.",
   "author": "Johan Cubillo",
   "private": true,

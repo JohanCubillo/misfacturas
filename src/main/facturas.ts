@@ -3,7 +3,7 @@
 //  (por medio de main.ts) y las pruebas (tests/), que le pasan otra "conexión".
 // =====================================================================
 import {
-  armarComprobante, armarNotaCredito, firmar, conectar, enviar, consultar, revisarEmisor, TARIFAS,
+  armarComprobante, armarNotaCredito, firmar, conectar, enviar, enviarMensaje, consultar, revisarEmisor, TARIFAS,
   type Emisor, type Linea, type Comprobante,
 } from "../motor/comprobante.ts";
 import { pdfComprobante, type Logo } from "../motor/pdf.ts";
@@ -18,8 +18,10 @@ export type Hacienda = {
   enviar(http: unknown, c: { clave: string; fechaEmision: string; doc: Record<string, unknown> }, firmado: string): Promise<unknown>;
   consultar(http: unknown, clave: string): Promise<{ estado: string; respuestaXml: string | null; motivo: string | null }>;
   firmar(xml: string, p12: Uint8Array, pin: string): Promise<string>;
+  // respuesta a una factura recibida (mensaje de receptor)
+  enviarMensaje(http: unknown, m: { clave: string; fecha: string; emisor: { tipo: string; numero: string }; receptor: { tipo: string; numero: string }; consecutivo: string }, firmado: string): Promise<unknown>;
 };
-export const haciendaReal: Hacienda = { conectar: conectar as never, enviar: enviar as never, consultar: consultar as never, firmar };
+export const haciendaReal: Hacienda = { conectar: conectar as never, enviar: enviar as never, consultar: consultar as never, firmar, enviarMensaje: enviarMensaje as never };
 
 export type DatosEmisor = Omit<Emisor, "sucursal" | "terminal" | "proveedor_sistemas"> & { sucursal?: string; terminal?: string };
 export type LineaBorrador = { detalle: string; cabys: string; cantidad: number; precio: number; iva_codigo: string; con_iva?: boolean; servicio?: boolean; unidad?: string | null };
@@ -37,11 +39,11 @@ const corto = (e: unknown) => String((e as Error)?.message || e).replace(/\s+/g,
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class Facturas {
-  private conexiones = new Map<string, { http: unknown; hasta: number }>();
+  conexiones = new Map<string, { http: unknown; hasta: number }>();
   private cola: Promise<unknown> = Promise.resolve();      // se emite de uno en uno (consecutivos)
   esperaConsulta = [2500, 4000, 6000, 8000];                 // las pruebas la ponen en 0
 
-  private db: Base; private cofre: Cofre; private hacienda: Hacienda;
+  private db: Base; private cofre: Cofre; hacienda: Hacienda;
   private alAceptar?: (id: number) => Promise<void> | void;
   constructor(db: Base, cofre: Cofre, hacienda: Hacienda = haciendaReal, alAceptar?: (id: number) => Promise<void> | void) {
     this.db = db; this.cofre = cofre; this.hacienda = hacienda; this.alAceptar = alAceptar;
@@ -67,13 +69,13 @@ export class Facturas {
     this.db.poner(`sec:${nombre}_${amb}`, this.cofre.cifrar(bytes));
     this.conexiones.delete(amb);
   }
-  private secreto(nombre: string, amb: Ambiente): Uint8Array {
+  secreto(nombre: string, amb: Ambiente): Uint8Array {
     const s = this.db.leer<string | null>(`sec:${nombre}_${amb}`, null);
     if (!s) throw new Error(`Falta configurar: ${nombre === "p12" ? "la llave criptográfica" : nombre === "pin" ? "el PIN de la llave" : "la contraseña de Hacienda"} (${amb}).`);
     return this.cofre.descifrar(s);
   }
 
-  private async http(amb: Ambiente) {
+  async http(amb: Ambiente) {
     const c = this.conexiones.get(amb);
     if (c && c.hasta > Date.now()) return c.http;
     const usuario = this.db.leer<Record<string, string>>("hacienda", {})["usuario_" + amb];
@@ -93,7 +95,7 @@ export class Facturas {
   // ---------- emitir ----------
   emitir(b: Borrador) { return this.enCola(() => this.emitirYa(b)); }
   notaCredito(id: number, motivo: string, errorMaterial = false) { return this.enCola(() => this.notaYa(id, motivo, errorMaterial)); }
-  private enCola<T>(fn: () => Promise<T>): Promise<T> {
+  enCola<T>(fn: () => Promise<T>): Promise<T> {
     const p = this.cola.then(fn, fn);
     this.cola = p.catch(() => undefined);
     return p;

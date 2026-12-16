@@ -39,5 +39,17 @@ export function exportarMes(f: Facturas, db: Base, mes: string, carpeta: string)
     if (x?.xml) writeFileSync(join(dir, nombre + ".xml"), x.xml);
     if (r?.xml) writeFileSync(join(dir, nombre + "-respuesta.xml"), r.xml);
   }
-  return { carpeta: dir, cantidad: docs.length };
+  // y las facturas que le llegaron (gastos), con la respuesta que se le dio a Hacienda
+  const recs = db.todos("select clave, emisor_nombre, xml, xml_firmado, respuesta_xml from recibidos where substr(fecha_emision, 1, 7) = ? order by id", [mes]);
+  if (recs.length) {
+    const dg = join(dir, "Gastos");
+    mkdirSync(dg, { recursive: true });
+    for (const r of recs) {
+      const nombre = `${String(r.emisor_nombre || "proveedor").replace(/[^\p{L}\p{N} .-]/gu, "").trim().slice(0, 40) || "proveedor"} ${String(r.clave).slice(21, 41)}`;
+      writeFileSync(join(dg, nombre + ".xml"), String(r.xml));
+      if (r.xml_firmado) writeFileSync(join(dg, nombre + "-mensaje.xml"), String(r.xml_firmado));
+      if (r.respuesta_xml) writeFileSync(join(dg, nombre + "-respuesta.xml"), String(r.respuesta_xml));
+    }
+  }
+  return { carpeta: dir, cantidad: docs.length, gastos: recs.length };
 }

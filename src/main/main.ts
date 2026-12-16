@@ -10,7 +10,8 @@ import { Facturas, type Cofre } from "./facturas.ts";
 import { Correo } from "./correo.ts";
 import { respaldoDelDia } from "./respaldo.ts";
 import { crearManejadores, atender } from "./manejadores.ts";
-import { armarComprobante, validarSinFirma, firmar } from "../motor/comprobante.ts";
+import { Recibidos, leerXmlRecibido } from "./recibidos.ts";
+import { armarComprobante, armarMensajeReceptor, validarSinFirma, firmar } from "../motor/comprobante.ts";
 import { pdfComprobante } from "../motor/pdf.ts";
 
 // "Mis Facturas.exe --autoprueba=<llave.p12>": revisa que todo arranque en Windows (lo corre GitHub al armar el instalador)
@@ -28,16 +29,18 @@ const cofre: Cofre = {
   },
 };
 
-let db: Base, facturas: Facturas, correo: Correo, ventana: BrowserWindow | null = null;
+let db: Base, facturas: Facturas, correo: Correo, recibidos: Recibidos, ventana: BrowserWindow | null = null;
 const ARCHIVO = () => join(app.getPath("userData"), "misfacturas.db");
 
 async function iniciar() {
   db = await Base.abrir(ARCHIVO());
   facturas = new Facturas(db, cofre, undefined, (id) => correo.alAceptar(id));
   correo = new Correo(db, cofre, facturas);
+  recibidos = new Recibidos(db, facturas);
   const h = crearManejadores({
-    db, facturas, correo, version: app.getVersion(), archivo: ARCHIVO(), temporal: app.getPath("temp"), documentos: app.getPath("documents"),
+    db, facturas, correo, recibidos, version: app.getVersion(), archivo: ARCHIVO(), temporal: app.getPath("temp"), documentos: app.getPath("documents"),
     escogerArchivo: async (title, filters) => { const r = await dialog.showOpenDialog(ventana!, { title, filters, properties: ["openFile"] }); return r.canceled ? null : r.filePaths[0] || null; },
+    escogerArchivos: async (title, filters) => { const r = await dialog.showOpenDialog(ventana!, { title, filters, properties: ["openFile", "multiSelections"] }); return r.canceled ? [] : r.filePaths; },
     escogerCarpeta: async (title) => { const r = await dialog.showOpenDialog(ventana!, { title, properties: ["openDirectory", "createDirectory"] }); return r.canceled ? null : r.filePaths[0] || null; },
     guardarComo: async (defaultPath) => { const r = await dialog.showSaveDialog(ventana!, { defaultPath }); return r.canceled ? null : r.filePath || null; },
     abrir: (ruta) => shell.openPath(ruta),
@@ -48,6 +51,7 @@ async function iniciar() {
   // al abrir y cada 5 minutos: lo pendiente con Hacienda y el respaldo del día
   const tarea = async () => {
     try { if (await facturas.procesarPendientes()) ventana?.webContents.send("mf:cambio"); } catch (e) { console.warn(e); }
+    try { if (await recibidos.procesarPendientes()) ventana?.webContents.send("mf:cambio"); } catch (e) { console.warn(e); }
     respaldoDelDia(db);
   };
   setTimeout(tarea, 4000);
@@ -88,6 +92,10 @@ async function autoprueba(llave: string) {
     paso("firma XAdES ✓");
     if (pdfComprobante({ tipo: "04", datos: c.doc, ambiente: "pruebas", estado: "aceptado" }).length < 1000) throw new Error("PDF");
     paso("PDF ✓");
+    if (leerXmlRecibido(c.xml).clave !== c.clave) throw new Error("no se leyó el XML");
+    const m = armarMensajeReceptor({ numero: 1, emisor, mensaje: "1", recibido: { clave: c.clave, emisor_id: "3101999888", fecha_emision: c.fechaEmision, total: 113, impuesto: 13 } });
+    if (!/MensajeReceptor/.test(await firmar(m.xml, new Uint8Array(readFileSync(llave)), "1234"))) throw new Error("mensaje de receptor");
+    paso("gastos: leer XML y mensaje de receptor ✓");
     app.exit(0);
   } catch (e) {
     console.error("autoprueba FALLÓ:", e);

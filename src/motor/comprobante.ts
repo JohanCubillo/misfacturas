@@ -462,7 +462,7 @@ export function armarMensajeReceptor(op: MensajeReceptorEntrada) {
   if (!(op.numero >= 1 && op.numero <= 9999999999)) falla("Consecutivo fuera de rango.");
   const r = op.recibido;
   if (!/^[0-9]{50}$/.test(r.clave)) falla("La clave del comprobante no es válida.");
-  if (!/^[0-9]{9,12}$/.test(r.emisor_id)) falla("La cédula del proveedor no es válida.");
+  if (!/^[0-9A-Z]{9,12}$/.test(r.emisor_id)) falla("La cédula del proveedor no es válida.");
   const detalle = String(op.detalle || "").replace(/\s+/g, " ").trim().slice(0, 160);
   if (op.mensaje !== "1" && detalle.length < 3) falla("Escriba el motivo (se le manda al proveedor por medio de Hacienda).");
   const total = r5(Number(r.total)), impuesto = r5(Number(r.impuesto || 0));

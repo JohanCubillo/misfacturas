@@ -47,6 +47,18 @@ const ESQUEMA = [
      correo_estado text, correo_detalle text, intentos integer not null default 0,
      creado text default (datetime('now')), actualizado text default (datetime('now')));
    create index if not exists documentos_fecha on documentos (fecha_emision);`,
+  // 2: facturas que le llegan (gastos) y la respuesta (mensaje de receptor) a Hacienda
+  `create table if not exists recibidos (
+     id integer primary key autoincrement,
+     clave text not null unique, tipo_doc text not null, consecutivo_doc text, fecha_emision text not null,
+     emisor_nombre text, emisor_tipo text, emisor_id text, emisor_correo text, receptor_id text,
+     moneda text not null default 'CRC', tipo_cambio real not null default 1, total real not null default 0, impuesto real not null default 0,
+     lineas text, xml text not null,
+     ambiente text, mensaje text, detalle_mensaje text, condicion_impuesto text, impuesto_acreditar real, gasto_aplicable real,
+     consecutivo text, fecha_respuesta text, xml_firmado text, respuesta_xml text,
+     estado text not null default 'nuevo', motivo text, intentos integer not null default 0,
+     creado text default (datetime('now')), actualizado text default (datetime('now')));
+   create index if not exists recibidos_fecha on recibidos (fecha_emision);`,
 ];
 
 let SQL: SqlJs | null = null;
