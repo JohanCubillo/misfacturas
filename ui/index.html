@@ -12,6 +12,7 @@
     <nav class="menu" id="menu">
       <button data-ir="facturas" class="activo">Comprobantes</button>
       <button data-ir="nueva">Nueva factura</button>
+      <button data-ir="gastos">Gastos <span class="globo" id="globoGastos" hidden></span></button>
       <button data-ir="clientes">Clientes</button>
       <button data-ir="servicios">Servicios</button>
       <button data-ir="reportes">Reportes</button>
@@ -41,6 +42,26 @@
         <tbody></tbody>
       </table>
       <p class="vacio" id="fVacio" hidden>No hay comprobantes en este mes.</p>
+    </section>
+
+    <!-- ===== GASTOS (facturas que le llegan) ===== -->
+    <section id="v-gastos" class="vista" hidden>
+      <header class="cab">
+        <h1>Gastos</h1>
+        <div class="cab__der">
+          <input type="month" id="gMes" aria-label="Mes" />
+          <input type="search" id="gBuscar" placeholder="Proveedor o cédula…" />
+          <button class="btn btn--linea" id="gPendientes">Revisar con Hacienda</button>
+          <button class="btn" id="gSubir">Subir XML…</button>
+        </div>
+      </header>
+      <p class="ayuda">Suba el XML de cada factura que le llega a su nombre (el que viene en el correo del proveedor, no el de “respuesta”) y contéstela a Hacienda: aceptarla es lo que le permite rebajar ese IVA en la declaración. Contéstela pronto: Hacienda da poco plazo (a más tardar en los primeros días hábiles del mes siguiente).</p>
+      <div class="cifras" id="gCifras"></div>
+      <table class="tabla" id="tablaGastos">
+        <thead><tr><th>Fecha</th><th>Proveedor</th><th>Documento</th><th class="num">IVA</th><th class="num">Total</th><th>Respuesta</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="vacio" id="gVacio" hidden>No hay facturas de proveedores en este mes.</p>
     </section>
 
     <!-- ===== NUEVA FACTURA ===== -->
@@ -117,6 +138,9 @@
       <p class="ayuda">Solo cuenta lo aceptado por Hacienda en el ambiente actual. Sirve para la declaración del IVA (D-104).</p>
       <div class="cifras" id="rCifras"></div>
       <table class="tabla" id="tablaTar"><thead><tr><th>Tarifa de IVA</th><th class="num">Base (sin IVA)</th><th class="num">IVA</th></tr></thead><tbody></tbody></table>
+      <h2 class="sub">Gastos del mes</h2>
+      <p class="ayuda">Facturas de proveedores aceptadas (todo o en parte) y aceptadas por Hacienda.</p>
+      <div class="cifras" id="rGastos"></div>
     </section>
 
     <!-- ===== CONFIGURACIÓN ===== -->

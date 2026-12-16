@@ -48,6 +48,7 @@
     $$(".vista").forEach((v) => (v.hidden = v.id !== "v-" + vista));
     $$("#menu [data-ir]").forEach((b) => b.classList.toggle("activo", b.dataset.ir === vista));
     if (vista === "facturas") cargarDocs();
+    if (vista === "gastos") cargarGastos();
     if (vista === "clientes") cargarClientes();
     if (vista === "servicios") cargarServicios();
     if (vista === "reportes") cargarReporte();
@@ -176,6 +177,150 @@
       const nc = await ocupado("Firmando y enviando a Hacienda…", () => pedir("docs:nota", { id: d.id, motivo, error_material: !!$("#ncError")?.checked }));
       toast(`Nota de crédito ${Number(nc.numero)}: ${(ESTADOS[nc.estado] || [nc.estado])[0]}`);
       cargarDocs(); verDoc(nc.id);
+    } catch (e) { toast(e.message, true); }
+  }
+
+  // =========================================================
+  //  GASTOS (facturas que le llegan de proveedores)
+  // =========================================================
+  const TIPOS_REC = { "01": "Factura", "02": "Nota de débito", "03": "Nota de crédito", "04": "Tiquete", "08": "Factura de compra", "09": "Factura de exportación" };
+  const MENSAJES = { "1": "Aceptada", "2": "Aceptada en parte", "3": "Rechazada" };
+  const ESTADOS_REC = { nuevo: ["Sin contestar", "mal"], sin_respuesta: ["Tiquete (no se contesta)", "esp"], firmado: ["Sin enviar", "esp"], pendiente: ["Sin enviar", "esp"],
+    enviado: ["Esperando", "esp"], procesando: ["Esperando", "esp"], aceptado: ["Hacienda la recibió", "ok"], rechazado: ["Hacienda rechazó la respuesta", "mal"], error: ["Error", "mal"] };
+  const CONDICIONES = [["01", "Todo el IVA es crédito (gasto del negocio)"], ["02", "Solo una parte del IVA es crédito"], ["03", "Bienes de capital"],
+    ["04", "Gasto corriente que no da crédito"], ["05", "Proporcionalidad"]];
+  const monto = (g, n) => (g.moneda && g.moneda !== "CRC" ? esc(g.moneda) + " " + Number(n || 0).toLocaleString("es-CR", { minimumFractionDigits: 2 }) : fmt(n));
+  $("#gMes").value = hoyCR().slice(0, 7);
+  let GASTOS = [];
+  async function cargarGastos() {
+    try { GASTOS = await pedir("gastos:listar", { mes: $("#gMes").value, q: $("#gBuscar").value }); } catch (e) { return toast(e.message, true); }
+    $("#tablaGastos tbody").innerHTML = GASTOS.map((g) => {
+      const [et, cl] = ESTADOS_REC[g.estado] || [g.estado, "esp"];
+      const resp = g.mensaje ? `${MENSAJES[g.mensaje]} · ` : "";
+      return `<tr data-id="${g.id}" class="${g.tipo_doc === "03" ? "fila-nc" : ""}">
+        <td>${esc(fechaCorta(g.fecha_emision))}</td>
+        <td><b>${esc(g.emisor_nombre || "")}</b><br><small>${esc(g.emisor_id || "")}</small></td>
+        <td>${esc(TIPOS_REC[g.tipo_doc] || g.tipo_doc)} ${Number(String(g.consecutivo_doc || "").slice(10)) || ""}</td>
+        <td class="num">${monto(g, g.impuesto)}</td>
+        <td class="num">${g.tipo_doc === "03" ? "−" : ""}${monto(g, g.total)}</td>
+        <td>${resp}<span class="estado estado--${cl}">${et}</span>${g.ambiente && g.ambiente !== "produccion" ? ' <span class="etq etq--pru">pruebas</span>' : ""}</td></tr>`;
+    }).join("");
+    $("#gVacio").hidden = GASTOS.length > 0;
+    const ok = GASTOS.filter((g) => g.estado === "aceptado" && ["1", "2"].includes(g.mensaje));
+    const signo = (g) => (g.tipo_doc === "03" ? -1 : 1) * (Number(g.tipo_cambio) || 1);
+    const sinCont = GASTOS.filter((g) => ["nuevo", "rechazado", "error"].includes(g.estado)).length;
+    $("#gCifras").innerHTML = `<div><small>Gastos aceptados</small><b>${fmt(ok.reduce((a, g) => a + signo(g) * g.total, 0))}</b></div>
+      <div><small>IVA acreditable</small><b>${fmt(ok.reduce((a, g) => a + signo(g) * (g.impuesto_acreditar || 0), 0))}</b></div>
+      <div><small>Sin contestar</small><b class="${sinCont ? "rojo" : ""}">${sinCont}</b></div>`;
+    contarGastos();
+  }
+  async function contarGastos() {
+    try {
+      const r = await pedir("reportes:mes", { mes: hoyCR().slice(0, 7) });
+      const n = r.gastos?.sin_contestar || 0;
+      $("#globoGastos").hidden = !n; $("#globoGastos").textContent = n || "";
+    } catch { /* nada */ }
+  }
+  $("#gMes").addEventListener("change", cargarGastos);
+  $("#gBuscar").addEventListener("input", () => { clearTimeout(cargarGastos.t); cargarGastos.t = setTimeout(cargarGastos, 250); });
+  $("#gSubir").addEventListener("click", async () => {
+    try {
+      const r = await pedir("gastos:subir");
+      if (!r.escogidos) return;
+      const partes = [];
+      if (r.nuevos) partes.push(`${r.nuevos} ${r.nuevos === 1 ? "factura subida" : "facturas subidas"}`);
+      if (r.repetidos) partes.push(`${r.repetidos} ya ${r.repetidos === 1 ? "estaba" : "estaban"}`);
+      if (partes.length) toast(partes.join(" · "));
+      if (r.malos.length) await preguntar("Algunos archivos no se subieron", `<ul class="lista-err">${r.malos.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>`, "Entendido");
+      cargarGastos();
+    } catch (e) { toast(e.message, true); }
+  });
+  $("#gPendientes").addEventListener("click", async () => {
+    try { const n = await ocupado("Revisando con Hacienda…", () => pedir("gastos:pendientes")); toast(n ? `Se revisaron ${n}.` : "No hay nada pendiente."); cargarGastos(); }
+    catch (e) { toast(e.message, true); }
+  });
+  $("#tablaGastos").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-id]"); if (tr) verGasto(Number(tr.dataset.id)); });
+
+  async function verGasto(id) {
+    let g;
+    try { g = await pedir("gastos:ver", { id }); } catch (e) { return toast(e.message, true); }
+    const [et, cl] = ESTADOS_REC[g.estado] || [g.estado, "esp"];
+    $("#dTitulo").textContent = `${TIPOS_REC[g.tipo_doc] || "Comprobante"} de ${g.emisor_nombre || "proveedor"}`;
+    const lineas = (g.lineas || []).map((l) => `<tr><td>${esc(l.detalle)}${l.cabys ? `<br><small>CABYS ${esc(l.cabys)}</small>` : ""}</td><td class="num">${l.cantidad ?? ""}</td><td class="num">${monto(g, l.monto)}</td></tr>`).join("");
+    const cond = CONDICIONES.find((c) => c[0] === g.condicion_impuesto);
+    $("#dCuerpo").innerHTML = `
+      <p>${g.mensaje ? `<b>${MENSAJES[g.mensaje]}</b> · ` : ""}<span class="estado estado--${cl}">${et}</span>
+        ${g.ambiente && g.ambiente !== "produccion" ? '<span class="etq etq--pru">ambiente de pruebas</span>' : ""}</p>
+      ${g.motivo ? `<pre class="motivo">${esc(g.motivo)}</pre>` : ""}
+      <dl class="datos">
+        <dt>Proveedor</dt><dd>${esc(g.emisor_nombre || "")} · ${esc(g.emisor_id || "")}${g.emisor_correo ? " · " + esc(g.emisor_correo) : ""}</dd>
+        <dt>Fecha</dt><dd>${esc(fechaCorta(g.fecha_emision))}</dd>
+        <dt>Consecutivo</dt><dd>${esc(g.consecutivo_doc || "")}</dd>
+        <dt>Clave</dt><dd class="mono">${esc(g.clave)}</dd>
+        ${g.moneda && g.moneda !== "CRC" ? `<dt>Moneda</dt><dd>${esc(g.moneda)} · tipo de cambio ${Number(g.tipo_cambio)}</dd>` : ""}
+        ${g.detalle_mensaje ? `<dt>Su motivo</dt><dd>${esc(g.detalle_mensaje)}</dd>` : ""}
+        ${cond ? `<dt>IVA</dt><dd>${esc(cond[1])} · acredita ${monto(g, g.impuesto_acreditar)}</dd>` : ""}
+        ${g.consecutivo ? `<dt>Su respuesta</dt><dd>${esc(g.consecutivo)}</dd>` : ""}
+      </dl>
+      <table class="tabla tabla--chica"><thead><tr><th>Detalle</th><th class="num">Cant.</th><th class="num">Total</th></tr></thead><tbody>${lineas}</tbody>
+      <tfoot><tr><td colspan="2">IVA</td><td class="num">${monto(g, g.impuesto)}</td></tr><tr><th colspan="2">Total</th><th class="num">${monto(g, g.total)}</th></tr></tfoot></table>`;
+    const b = [`<button class="btn btn--linea" data-a="guardar">Guardar XML…</button>`];
+    if (["nuevo", "sin_respuesta"].includes(g.estado)) b.push(`<button class="btn btn--peligro" data-a="borrar">Quitar</button>`);
+    if (["firmado", "pendiente", "error", "enviado", "procesando"].includes(g.estado)) b.push(`<button class="btn" data-a="consultar">Consultar a Hacienda</button>`);
+    if (["nuevo", "rechazado"].includes(g.estado) && g.tipo_doc !== "04") b.push(`<button class="btn" data-a="contestar">${g.estado === "nuevo" ? "Aceptar o rechazar…" : "Contestar de nuevo…"}</button>`);
+    $("#dAcc").innerHTML = b.join("");
+    $("#dAcc").onclick = async (e) => {
+      const a = e.target.closest("[data-a]")?.dataset.a;
+      if (!a) return;
+      try {
+        if (a === "guardar") {
+          const ops = [["factura", "XML de la factura"], ...(g.consecutivo ? [["mensaje", "Su respuesta firmada (XML)"]] : []), ...(g.tiene_respuesta ? [["respuesta", "Respuesta de Hacienda (XML)"]] : [])];
+          const html = ops.map(([v, t], i) => `<label class="check"><input type="radio" name="cualArch" value="${v}"${i === 0 ? " checked" : ""}/> ${t}</label>`).join("");
+          if (!(await preguntar("¿Qué archivo guarda?", html, "Guardar…"))) return;
+          await pedir("gastos:guardar", { id, cual: $("input[name=cualArch]:checked")?.value || "factura" });
+        }
+        if (a === "borrar") {
+          if (!(await preguntar("Quitar factura", "<p>Se quita de la lista (no se le avisa nada a Hacienda). La puede volver a subir.</p>", "Quitar"))) return;
+          await pedir("gastos:borrar", { id }); $("#dDoc").close(); cargarGastos();
+        }
+        if (a === "consultar") { await ocupado("Consultando a Hacienda…", () => pedir("gastos:consultar", { id })); verGasto(id); cargarGastos(); }
+        if (a === "contestar") contestarGasto(g);
+      } catch (er) { toast(er.message, true); }
+    };
+    if (!$("#dDoc").open) $("#dDoc").showModal();
+  }
+
+  async function contestarGasto(g) {
+    const hayIva = Number(g.impuesto) > 0;
+    const html = `<div class="opciones-resp">
+        <label class="check"><input type="radio" name="gMsj" value="1" checked /> <span><b>Aceptar</b> · la factura está bien</span></label>
+        <label class="check"><input type="radio" name="gMsj" value="2" /> <span><b>Aceptar en parte</b> · algo no cuadra (se le avisa al proveedor)</span></label>
+        <label class="check"><input type="radio" name="gMsj" value="3" /> <span><b>Rechazar</b> · no la reconoce o está mal</span></label>
+      </div>
+      <div id="gIvaCaja" ${hayIva ? "" : "hidden"}>
+        <label>¿Qué hace con el IVA (${monto(g, g.impuesto)})?<select id="gCond">${CONDICIONES.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("")}</select></label>
+        <label id="gAcrCaja" hidden>IVA que se acredita<input id="gAcr" type="number" min="0" step="0.01" max="${Number(g.impuesto)}" /></label>
+      </div>
+      <label id="gDetCaja" hidden>Motivo (le llega al proveedor)<input id="gDet" maxlength="160" placeholder="Ej.: el monto no corresponde a lo cotizado" /></label>
+      <p class="ayuda">Se firma con su llave y se manda a Hacienda. Una vez aceptada por Hacienda no se puede cambiar.</p>`;
+    const pq = preguntar("Contestar la factura", html, "Firmar y enviar");
+    const ajustar = () => {
+      const m = $("input[name=gMsj]:checked").value, c = $("#gCond").value;
+      $("#gIvaCaja").hidden = !hayIva || m === "3";
+      $("#gAcrCaja").hidden = !(c === "02" || c === "05");
+      $("#gDetCaja").hidden = m === "1";
+    };
+    $("#pqTexto").addEventListener("change", ajustar);
+    ajustar();
+    if (!(await pq)) return;
+    const mensaje = $("input[name=gMsj]:checked").value;
+    const datos = { id: g.id, mensaje, detalle: $("#gDet").value.trim(), condicion: $("#gCond").value, acreditar: $("#gAcr").value };
+    if (mensaje !== "1" && datos.detalle.length < 3) return toast("Escriba el motivo.", true);
+    if (mensaje !== "3" && hayIva && ["02", "05"].includes(datos.condicion) && datos.acreditar === "") return toast("Escriba cuánto IVA se acredita.", true);
+    try {
+      const r = await ocupado("Firmando y enviando a Hacienda…", () => pedir("gastos:contestar", datos));
+      toast(`${MENSAJES[r.mensaje]}: ${(ESTADOS_REC[r.estado] || [r.estado])[0]}`);
+      cargarGastos(); verGasto(g.id);
     } catch (e) { toast(e.message, true); }
   }
 
@@ -416,10 +561,15 @@
       <div><small>Neto</small><b>${fmt(r.neto)}</b></div><div><small>IVA neto</small><b>${fmt(r.iva_neto)}</b></div>`;
     $("#tablaTar tbody").innerHTML = r.por_tarifa.map((t) => `<tr><td>${t.tarifa != null ? t.tarifa + " %" : esc(t.codigo)}</td><td class="num">${fmt(t.base)}</td><td class="num">${fmt(t.iva)}</td></tr>`).join("")
       || `<tr><td colspan="3" class="vacio">Sin comprobantes aceptados en este mes.</td></tr>`;
+    const g = r.gastos || {};
+    $("#rGastos").innerHTML = `<div><small>Gastos (${g.cantidad || 0})</small><b>${fmt(g.total)}</b></div>
+      <div><small>IVA pagado</small><b>${fmt(g.iva)}</b></div><div><small>IVA acreditable</small><b>${fmt(g.iva_acreditable)}</b></div>
+      <div><small>IVA a pagar (aprox.)</small><b>${fmt(Math.max(0, r2((r.iva_neto || 0) - (g.iva_acreditable || 0))))}</b></div>
+      ${g.sin_contestar ? `<div><small>Sin contestar</small><b class="rojo">${g.sin_contestar}</b></div>` : ""}`;
   }
   $("#rMes").addEventListener("change", cargarReporte);
   $("#rExportar").addEventListener("click", async () => {
-    try { const r = await pedir("reportes:exportar", { mes: $("#rMes").value }); if (r.carpeta) toast(`${r.cantidad} comprobantes guardados en ${r.carpeta}`); } catch (e) { toast(e.message, true); }
+    try { const r = await pedir("reportes:exportar", { mes: $("#rMes").value }); if (r.carpeta) toast(`${r.cantidad} comprobantes${r.gastos ? ` y ${r.gastos} gastos` : ""} guardados en ${r.carpeta}`); } catch (e) { toast(e.message, true); }
   });
 
   // =========================================================
@@ -533,6 +683,6 @@
   });
 
   // ---------- arranque ----------
-  window.mf.alCambiar(() => { if (!$("#v-facturas").hidden) cargarDocs(); });
-  refrescarInicio().then(() => ir(INI.falta.length ? "config" : "facturas")).catch((e) => toast(e.message, true));
+  window.mf.alCambiar(() => { if (!$("#v-facturas").hidden) cargarDocs(); if (!$("#v-gastos").hidden) cargarGastos(); else contarGastos(); });
+  refrescarInicio().then(() => { ir(INI.falta.length ? "config" : "facturas"); contarGastos(); }).catch((e) => toast(e.message, true));
 })();

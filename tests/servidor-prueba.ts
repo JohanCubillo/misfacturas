@@ -2,13 +2,15 @@
 // con los mismos manejadores del programa, una base temporal y una Hacienda "de mentira".
 //   node --experimental-strip-types tests/servidor-prueba.ts 8790
 import { createServer } from "node:http";
-import { readFileSync, mkdtempSync, existsSync } from "node:fs";
+import { readFileSync, mkdtempSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, extname } from "node:path";
 import { Base } from "../src/main/db.ts";
 import { Facturas, haciendaReal, type Cofre, type Hacienda } from "../src/main/facturas.ts";
 import { Correo } from "../src/main/correo.ts";
 import { crearManejadores, atender } from "../src/main/manejadores.ts";
+import { Recibidos } from "../src/main/recibidos.ts";
+import { xmlProveedor } from "./proveedor.ts";
 
 const puerto = Number(process.argv[2] || 8790);
 const dir = mkdtempSync(join(tmpdir(), "mf-ui-"));
@@ -19,6 +21,7 @@ const hacienda: Hacienda = {
   enviar: async () => ({}),
   consultar: async () => ({ estado: ++n % 4 === 0 ? "rechazado" : "aceptado", respuestaXml: "<MensajeHacienda/>", motivo: n % 4 === 0 ? "Por qué:\n• El código CABYS no existe" : null }),
   firmar: haciendaReal.firmar,
+  enviarMensaje: async () => ({}),
 };
 const enviados: unknown[] = [];
 const db = await Base.abrir(join(dir, "misfacturas.db"));
@@ -26,10 +29,16 @@ let correo: Correo;
 const facturas = new Facturas(db, cofre, hacienda, (id) => correo.alAceptar(id));
 facturas.esperaConsulta = [0];
 correo = new Correo(db, cofre, facturas, () => ({ sendMail: async (m) => { enviados.push(m); return {}; } }));
+const recibidos = new Recibidos(db, facturas);
+recibidos.esperaConsulta = [0];
+// tres XML "de proveedores" para el botón Subir: dos buenos y uno que no es factura
+const xmls = [1, 2].map((n) => { const r = join(dir, `proveedor-${n}.xml`); writeFileSync(r, xmlProveedor({ numero: n, precio: n * 56500 }).xml); return r; });
+writeFileSync(join(dir, "respuesta.xml"), "<MensajeHacienda/>"); xmls.push(join(dir, "respuesta.xml"));
 const llave = new URL("./datos/llave-prueba.p12", import.meta.url).pathname;
 const h = crearManejadores({
-  db, facturas, correo, version: "0.0.0-prueba", archivo: join(dir, "misfacturas.db"), temporal: dir, documentos: dir,
+  db, facturas, correo, recibidos, version: "0.0.0-prueba", archivo: join(dir, "misfacturas.db"), temporal: dir, documentos: dir,
   escogerArchivo: async (t) => (/llave/i.test(t) ? llave : null),
+  escogerArchivos: async () => xmls,
   escogerCarpeta: async () => dir, guardarComo: async (p) => p, abrir: async () => "", reiniciar: () => {},
 });
 h["prueba:correos"] = () => enviados.length;

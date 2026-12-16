@@ -32,7 +32,8 @@ Cuando todo funcione en pruebas, cambie a **Producción** en la sección Haciend
 - PDF con su logo; correo al cliente con el PDF, el XML firmado y la respuesta de Hacienda.
 - Nota de crédito que anula un comprobante (código 01, o 13 si es error material de un mes anterior).
 - Si Hacienda rechaza uno: *Corregir y volver a emitir* (el nuevo lo referencia con el código 16).
-- Reporte del mes (ventas, notas, IVA por tarifa) y exportar PDF + XML del mes para el contador.
+- **Gastos**: suba los XML de las facturas que le llegan de proveedores y contéstelas a Hacienda (aceptar, aceptar en parte o rechazar), indicando cuánto IVA se acredita. Se firma y envía igual que una factura (consecutivos 05, 06 y 07).
+- Reporte del mes (ventas, notas, IVA por tarifa, gastos e IVA acreditable) y exportar PDF + XML del mes para el contador (con una carpeta *Gastos*).
 
 ## Dónde quedan los datos
 
